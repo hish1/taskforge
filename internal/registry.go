@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"context"
 	"errors"
 	"strings"
 )
@@ -12,7 +13,7 @@ var (
 	ErrHandlerNotFound  = errors.New("handler not found")
 )
 
-type Handler func(payload map[string]any) error
+type Handler func(ctx context.Context, payload map[string]any) error
 
 type Registry struct {
 	handlers map[string]Handler

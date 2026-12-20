@@ -1,64 +1,88 @@
 package internal
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 )
 
+var (
+	ErrQueueCantBeNil    = errors.New("queue cant be nil")
+	ErrRegistryCantBeNil = errors.New("registry cant be nil")
+)
+
 type Worker struct {
+	id       int
 	queue    *Queue
 	registry *Registry
 }
 
-func NewWorker(queue *Queue, registry *Registry) (*Worker, error) {
+func NewWorker(id int, queue *Queue, registry *Registry) (*Worker, error) {
 	if queue == nil {
-		return nil, errors.New("queue cannot be nil")
+		return nil, ErrQueueCantBeNil
 	}
 
 	if registry == nil {
-		return nil, errors.New("registry cannot be nil")
+		return nil, ErrRegistryCantBeNil
 	}
 
 	return &Worker{
+		id:       id,
 		queue:    queue,
 		registry: registry,
 	}, nil
 }
 
-func (w *Worker) Run() {
-	slog.Info("worker started")
-	defer slog.Info("worker stopped")
+func (w *Worker) Run(ctx context.Context) error {
+	logger := slog.With("worker_id", w.id)
+	logger.Info("worker started")
+	defer logger.Info("worker stopped")
 
-	for !w.queue.isEmpty() {
-		err := w.processNext()
+	for {
+		task, err := w.queue.Dequeue(ctx)
+		if errors.Is(err, ErrQueueClosed) {
+			logger.Info("queue is closed")
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("error while dequeuing task: %w", err)
+		}
+
+		err = w.processNext(ctx, task)
 		if err != nil {
-			slog.Error("failed to process task", "error", err)
+			logger.Error(
+				"error while processing task",
+				"task_id", task.ID,
+				"error", err,
+			)
+		}
+
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 	}
-	slog.Debug("queue is empty")
 }
 
-func (w *Worker) processNext() error {
-	task, err := w.queue.Dequeue()
-	if err != nil {
-		return fmt.Errorf("dequeuing task: %w", err)
+func (w *Worker) processNext(ctx context.Context, task *Task) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
+
 	logger := slog.With(
+		"worker_id", w.id,
 		"task_id", task.ID,
 		"task_name", task.Name,
 	)
-	logger.Debug("task dequeued")
 
 	handler, err := w.registry.Get(task.Name)
 	if err != nil {
-		return fmt.Errorf("task %s: getting handler %q: %w", task.ID, task.Name, err)
+		return fmt.Errorf("worker %d, task %s: getting handler %q: %w", w.id, task.ID, task.Name, err)
 	}
 	logger.Debug("handler found")
 
-	err = handler(task.Payload)
+	err = handler(ctx, task.Payload)
 	if err != nil {
-		return fmt.Errorf("task %s: executing handler %q: %w", task.ID, task.Name, err)
+		return fmt.Errorf("worker %d, task %s: executing handler %q: %w", w.id, task.ID, task.Name, err)
 	}
 	logger.Debug("handler executed successfully")
 

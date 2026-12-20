@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
@@ -16,6 +17,7 @@ func setupRegistry() (*internal.Registry, error) {
 		"print_message": handlers.PrintMessage,
 		"calculate_sum": handlers.CalculateSum,
 		"always_fail":   handlers.AlwaysFail,
+		"sleep_task":    handlers.SleepTask,
 	}
 
 	for name, handler := range handlers {
@@ -26,24 +28,16 @@ func setupRegistry() (*internal.Registry, error) {
 
 	return registry, nil
 }
-
-func setupWorker() (*internal.Worker, *internal.Queue, error) {
-
-	queue := internal.NewQueue()
-	registry, err := setupRegistry()
+func setupQueue(capacity int) (*internal.Queue, error) {
+	queue, err := internal.NewQueue(capacity)
 	if err != nil {
-		return nil, nil, err
+		return nil, fmt.Errorf("failed to initialize queue: %w", err)
 	}
 
-	worker, err := internal.NewWorker(queue, registry)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return worker, queue, nil
+	return queue, nil
 }
-
 func enqueueTask(
+	ctx context.Context,
 	queue *internal.Queue,
 	name string,
 	payload map[string]any,
@@ -54,7 +48,7 @@ func enqueueTask(
 		return fmt.Errorf("failed to create new task %s", name)
 	}
 
-	if err := queue.Enqueue(task); err != nil {
+	if err := queue.Enqueue(ctx, task); err != nil {
 		return fmt.Errorf("failed to enqueue new task %s", name)
 	}
 
@@ -62,7 +56,14 @@ func enqueueTask(
 }
 
 func run() error {
-	worker, queue, err := setupWorker()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	registry, err := setupRegistry()
+	if err != nil {
+		return err
+	}
+	queue, err := setupQueue(10)
 	if err != nil {
 		return err
 	}
@@ -78,12 +79,20 @@ func run() error {
 		{"print_message", map[string]any{"message": "finished"}},
 	}
 	for _, task := range tasks {
-		if err = enqueueTask(queue, task.name, task.payload); err != nil {
+		if err = enqueueTask(ctx, queue, task.name, task.payload); err != nil {
 			return err
 		}
 	}
 
-	worker.Run()
+	pool, err := internal.NewWorkerPool(queue, registry, 3)
+	if err != nil {
+		return err
+	}
+	pool.Start(ctx)
+	defer func() {
+		queue.Close()
+		pool.Wait()
+	}()
 
 	return nil
 }

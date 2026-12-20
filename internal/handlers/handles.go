@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 var (
@@ -12,7 +14,11 @@ var (
 	ErrInvalidSumType     = errors.New("all values must be integers")
 )
 
-func PrintMessage(payload map[string]any) error {
+func PrintMessage(ctx context.Context, payload map[string]any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	if payload == nil {
 		return ErrPayloadNotFound
 	}
@@ -46,7 +52,11 @@ func calculate(payload map[string]any) (int, error) {
 	return sum, nil
 }
 
-func CalculateSum(payload map[string]any) error {
+func CalculateSum(ctx context.Context, payload map[string]any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	if payload == nil {
 		return ErrPayloadNotFound
 	}
@@ -58,6 +68,40 @@ func CalculateSum(payload map[string]any) error {
 	return nil
 }
 
-func AlwaysFail(payload map[string]any) error {
+func AlwaysFail(ctx context.Context, payload map[string]any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	return errors.New("this handler always fails")
+}
+
+func SleepTask(ctx context.Context, payload map[string]any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	if payload == nil {
+		return ErrPayloadNotFound
+	}
+	value, exists := payload["seconds"]
+	if !exists {
+		return errors.New("seconds were not handed")
+	}
+	seconds, ok := value.(int)
+	if !ok {
+		return errors.New("seconds must be integers")
+	}
+	if seconds < 0 {
+		return errors.New("seconds must positive number")
+	}
+
+	timer := time.NewTimer(time.Duration(seconds) * time.Second)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
