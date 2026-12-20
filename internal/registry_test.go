@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"context"
 	"errors"
 	"testing"
 )
@@ -19,7 +20,7 @@ func TestNewRegistry(t *testing.T) {
 func TestNewRegister(t *testing.T) {
 	r := NewRegistry()
 
-	payload := func(payload map[string]any) error {
+	payload := func(ctx context.Context, payload map[string]any) error {
 		return nil
 	}
 
@@ -36,7 +37,7 @@ func TestNewRegister(t *testing.T) {
 func TestRegisterNameEmpty(t *testing.T) {
 	r := NewRegistry()
 
-	payload := func(payload map[string]any) error {
+	payload := func(ctx context.Context, payload map[string]any) error {
 		return nil
 	}
 
@@ -60,14 +61,14 @@ func TestRegisterHandlerEmpty(t *testing.T) {
 func TestRegisterNameExists(t *testing.T) {
 	r := NewRegistry()
 
-	first := func(payload map[string]any) error {
+	first := func(ctx context.Context, payload map[string]any) error {
 		return nil
 	}
 
 	if err := r.Register("test", first); err != nil {
 		t.Fatal(err)
 	}
-	second := func(payload map[string]any) error {
+	second := func(ctx context.Context, payload map[string]any) error {
 		return errors.New("second handler")
 	}
 	err := r.Register("test", second)
@@ -81,7 +82,7 @@ func TestGetHandler(t *testing.T) {
 	r := NewRegistry()
 
 	called := false
-	payload := func(payload map[string]any) error {
+	payload := func(ctx context.Context, payload map[string]any) error {
 		called = true
 		return nil
 	}
@@ -97,7 +98,7 @@ func TestGetHandler(t *testing.T) {
 		t.Fatalf("expected handler to be returned, got nil")
 	}
 
-	if err = handler(nil); err != nil {
+	if err = handler(nil, nil); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if !called {
@@ -120,7 +121,7 @@ func TestGetHandlerNotExists(t *testing.T) {
 func TestExistsHandler(t *testing.T) {
 	r := NewRegistry()
 
-	payload := func(payload map[string]any) error {
+	payload := func(ctx context.Context, payload map[string]any) error {
 		return nil
 	}
 	if err := r.Register("test", payload); err != nil {
