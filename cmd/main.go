@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"os/signal"
 
 	"github.com/hish1/taskforge/internal"
 	"github.com/hish1/taskforge/internal/handlers"
@@ -22,7 +24,7 @@ func setupRegistry() (*internal.Registry, error) {
 
 	for name, handler := range handlers {
 		if err := registry.Register(name, handler); err != nil {
-			return nil, fmt.Errorf("failed to register handler %s", name)
+			return nil, fmt.Errorf("failed to register handler %s, error: %w", name, err)
 		}
 	}
 
@@ -45,19 +47,27 @@ func enqueueTask(
 
 	task, err := internal.NewTask(name, payload)
 	if err != nil {
-		return fmt.Errorf("failed to create new task %s", name)
+		return fmt.Errorf("failed to create new task %s, error: %w", name, err)
 	}
 
 	if err := queue.Enqueue(ctx, task); err != nil {
-		return fmt.Errorf("failed to enqueue new task %s", name)
+		return fmt.Errorf("failed to enqueue new task %s, error: %w", name, err)
 	}
 
 	return nil
 }
 
 func run() error {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	producerCtx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+	)
+	defer stop()
+
+	workerCtx, cancelWorkers := context.WithCancel(
+		context.Background(),
+	)
+	defer cancelWorkers()
 
 	registry, err := setupRegistry()
 	if err != nil {
@@ -68,31 +78,29 @@ func run() error {
 		return err
 	}
 
-	tasks := []struct {
-		name    string
-		payload map[string]any
-	}{
-		{"always_fail", nil},
-		{"print_message", map[string]any{"message": "first message"}},
-		{"calculate_sum", map[string]any{"a": 10, "b": 20}},
-		{"unknown_handler", nil},
-		{"print_message", map[string]any{"message": "finished"}},
-	}
-	for _, task := range tasks {
-		if err = enqueueTask(ctx, queue, task.name, task.payload); err != nil {
-			return err
-		}
-	}
-
 	pool, err := internal.NewWorkerPool(queue, registry, 3)
 	if err != nil {
 		return err
 	}
-	pool.Start(ctx)
+	pool.Start(workerCtx)
 	defer func() {
 		queue.Close()
 		pool.Wait()
 	}()
+
+	for i := range 20 {
+		err = enqueueTask(producerCtx, queue, "sleep_task", map[string]any{"seconds": 2})
+
+		if errors.Is(err, context.Canceled) {
+			slog.Info("shutdown requested")
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+
+		slog.Info("task enqueued", "task_id", i)
+	}
 
 	return nil
 }

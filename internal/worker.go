@@ -49,16 +49,15 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 
 		err = w.processNext(ctx, task)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err != nil {
 			logger.Error(
 				"error while processing task",
 				"task_id", task.ID,
 				"error", err,
 			)
-		}
-
-		if err := ctx.Err(); err != nil {
-			return err
 		}
 	}
 }

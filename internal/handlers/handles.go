@@ -12,6 +12,9 @@ var (
 	ErrMessageNotFound    = errors.New("message key not found")
 	ErrInvalidMessageType = errors.New("message must be a string")
 	ErrInvalidSumType     = errors.New("all values must be integers")
+	ErrNoSecondsHanded    = errors.New("seconds were not handed")
+	ErrInvalidSecondsType = errors.New("seconds must be integers")
+	ErrSecondsNotPositive = errors.New("seconds must positive number")
 )
 
 func PrintMessage(ctx context.Context, payload map[string]any) error {
@@ -23,12 +26,12 @@ func PrintMessage(ctx context.Context, payload map[string]any) error {
 		return ErrPayloadNotFound
 	}
 
-	message, exists := payload["message"]
+	value, exists := payload["message"]
 	if !exists {
 		return ErrMessageNotFound
 	}
 
-	message, ok := payload["message"].(string)
+	message, ok := value.(string)
 	if !ok {
 		return ErrInvalidMessageType
 	}
@@ -86,11 +89,11 @@ func SleepTask(ctx context.Context, payload map[string]any) error {
 	}
 	value, exists := payload["seconds"]
 	if !exists {
-		return errors.New("seconds were not handed")
+		return ErrNoSecondsHanded
 	}
 	seconds, ok := value.(int)
 	if !ok {
-		return errors.New("seconds must be integers")
+		return ErrInvalidSecondsType
 	}
 	if seconds < 0 {
 		return errors.New("seconds must positive number")

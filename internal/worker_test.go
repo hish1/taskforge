@@ -146,7 +146,8 @@ func TestProcessNextHandlerError(t *testing.T) {
 
 func TestRunEmptyQueueWaitsTask(t *testing.T) {
 	worker, _, _ := setupWorkerWorkerTest(t)
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	done := make(chan error, 1)
 	go func() {
@@ -154,10 +155,21 @@ func TestRunEmptyQueueWaitsTask(t *testing.T) {
 	}()
 
 	select {
-	case <-done:
-		t.Errorf("expected run to wait for a task, got error")
+	case err := <-done:
+		t.Errorf("expected run to wait for a task, got: %v", err)
 	case <-time.After(50 * time.Millisecond):
 		//
+	}
+
+	cancel()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("expected worker to be canceled, got: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("worker did not stop")
 	}
 }
 func TestRunEndsAfterQueueClosed(t *testing.T) {

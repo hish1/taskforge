@@ -69,6 +69,9 @@ func TestEnqueueTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+	ctx := context.Background()
+	task := &Task{Name: "test"}
+	err = q.Enqueue(ctx, task)
 
 	ctx, cancel := context.WithTimeout(
 		context.Background(),
@@ -76,14 +79,13 @@ func TestEnqueueTimeout(t *testing.T) {
 	)
 	defer cancel()
 
-	task := &Task{Name: "test"}
 	err = q.Enqueue(ctx, task)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected timeout error, got: %v", err)
 	}
 
-	if q.Len() != 0 {
-		t.Errorf("expected length 0, got %d", q.Len())
+	if q.Len() != 1 {
+		t.Errorf("expected length 1, got %d", q.Len())
 	}
 }
 func TestEnqueueOverCapacity(t *testing.T) {
@@ -93,7 +95,9 @@ func TestEnqueueOverCapacity(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
 	task := &Task{Name: "test"}
 	task2 := &Task{Name: "test"}
 	err = q.Enqueue(ctx, task)
@@ -107,11 +111,21 @@ func TestEnqueueOverCapacity(t *testing.T) {
 	}()
 
 	select {
-	case <-done:
-		t.Fatalf("expected task to wait for chanel memory to get free spot")
-
+	case err := <-done:
+		t.Fatalf("expected task to wait for chanel memory to get free spot, got: %v", err)
 	case <-time.After(50 * time.Millisecond):
 		//
+	}
+
+	cancel()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("expected task to wait for chanel memory to get free spot, got: %v", err)
+		}
+	case <-time.After(50 * time.Millisecond):
+		t.Fatal("queue did not close")
 	}
 }
 func TestEnqueueEmpty(t *testing.T) {
@@ -177,10 +191,6 @@ func TestDequeueTimeout(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	ctx := context.Background()
-	task := &Task{Name: "send_email"}
-	q.Enqueue(ctx, task)
-
 	ctx, cancel := context.WithTimeout(
 		context.Background(),
 		50*time.Millisecond,
@@ -191,8 +201,8 @@ func TestDequeueTimeout(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if q.Len() != 1 {
-		t.Errorf("expected length 1, got %d", q.Len())
+	if q.Len() != 0 {
+		t.Errorf("expected length 0, got %d", q.Len())
 	}
 }
 func TestDequeueClosedWithTasks(t *testing.T) {
@@ -233,7 +243,9 @@ func TestDequeueEmpty(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
 	done := make(chan error, 2)
 	go func() {
 		_, err := q.Dequeue(ctx)
@@ -241,11 +253,21 @@ func TestDequeueEmpty(t *testing.T) {
 	}()
 
 	select {
-	case <-done:
-		t.Fatalf("expected chanel to wait for task")
-
+	case err := <-done:
+		t.Fatalf("expected chanel to wait for task, got: %v", err)
 	case <-time.After(50 * time.Millisecond):
 		//
+	}
+
+	cancel()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("expected task to wait for new task, got: %v", err)
+		}
+	case <-time.After(50 * time.Millisecond):
+		t.Fatal("queue did not close")
 	}
 }
 
